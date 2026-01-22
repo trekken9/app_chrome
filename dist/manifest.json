@@ -1,0 +1,44 @@
+{
+"update_url": "https://clients2.google.com/service/update2/crx",
+
+  "manifest_version": 3,
+  "name": "Admin",
+  "description": "admin app",
+  "version": "1.0.8",
+  "action": {
+    "default_title": "Telescope Admins"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "react.html"
+  },
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting",
+    "tabs",
+    "sidePanel",
+    "cookies"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "https://alpha.date/*",
+    "https://orbita.life/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["inject.js", "common.js"],
+      "css": ["./style.css"],
+      "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["defaultSettings.json"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}
