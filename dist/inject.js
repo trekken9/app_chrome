@@ -25062,63 +25062,8 @@ BalanceService.CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
 
 
 const BalanceWidget = () => {
-    const [balanceData, setBalanceData] = (0,react.useState)(null);
-    const [loading, setLoading] = (0,react.useState)(true);
-    const [error, setError] = (0,react.useState)(null);
-    const updateBalance = async () => {
-        try {
-            // Check cache first
-            const cached = BalanceService.getCache();
-            if (cached) {
-                setBalanceData(cached);
-                setLoading(false);
-                return;
-            }
-            // Fetch fresh data
-            const data = await BalanceService.updateBalance();
-            setBalanceData(data);
-            setError(null);
-        }
-        catch (err) {
-            setError(err instanceof Error ? err.message : 'Failed to load balance');
-            console.error('Balance update error:', err);
-        }
-        finally {
-            setLoading(false);
-        }
-    };
-    (0,react.useEffect)(() => {
-        updateBalance();
-        // Update every 30 seconds
-        const interval = setInterval(updateBalance, 30000);
-        return () => clearInterval(interval);
-    }, []);
-    const calculatePercentage = () => {
-        if (!balanceData?.dailyPlan || !balanceData?.balance)
-            return null;
-        const plan = parseFloat(balanceData.dailyPlan);
-        const balance = parseFloat(balanceData.balance);
-        if (isNaN(plan) || plan === 0)
-            return null;
-        return (balance / plan) * 100;
-    };
-    const getStatusColor = () => {
-        const percentage = calculatePercentage();
-        if (!percentage)
-            return '#3b82f6'; // blue
-        if (percentage >= 100)
-            return '#10b981'; // green
-        if (percentage >= 75)
-            return '#f59e0b'; // amber
-        return '#ef4444'; // red
-    };
-    if (loading) {
-        return ((0,jsx_runtime.jsx)("div", { style: BalanceWidget_styles.widget, children: (0,jsx_runtime.jsx)("div", { style: BalanceWidget_styles.loading, children: "..." }) }));
-    }
-    if (error) {
-        return ((0,jsx_runtime.jsx)("div", { style: BalanceWidget_styles.widget, children: (0,jsx_runtime.jsx)("div", { style: { ...BalanceWidget_styles.balance, color: '#ef4444' }, children: "\u274C" }) }));
-    }
-    return ((0,jsx_runtime.jsxs)("div", { style: BalanceWidget_styles.widget, children: [(0,jsx_runtime.jsxs)("div", { style: { ...BalanceWidget_styles.balance, color: getStatusColor() }, children: ["$", balanceData?.balance || '0.00'] }), balanceData?.dailyPlan && ((0,jsx_runtime.jsxs)("div", { style: BalanceWidget_styles.plan, children: ["/ $", balanceData.dailyPlan] }))] }));
+    // Виджет скрыт по просьбе пользователя
+    return null;
 };
 const BalanceWidget_styles = {
     widget: {
@@ -25633,65 +25578,75 @@ const commonStyle = {
 const SentMedias = ({ activeTab }) => {
     const toast = useToast({ position: 'bottom-right', status: 'loading' });
     const [sentMedias, setSentMedias] = (0,react.useState)([]);
+    const [popupElement, setPopupElement] = (0,react.useState)(null);
+
     const isAlphaDate = () => window.location.hostname === 'alpha.date';
     const isChatPage = () => window.location.pathname.includes('/chat/');
-    const isLetterPage = () => window.location.pathname.includes('/letter/');
+    
     const getChatId = () => {
         const match = window.location.pathname.match(/\/chat\/([^\/]+)/);
         return match ? match[1] : null;
     };
+
     const getMedias = async () => {
-        const loadingToast = toast({ title: 'Telescope loading medias...' });
+        const loadingToast = toast({ title: 'Scanning...', id: 'scan' });
         try {
             const chatId = getChatId();
             if (isAlphaDate() && isChatPage() && chatId) {
                 const medias = await getSentMedias(chatId);
                 setSentMedias(medias);
             }
-            if (isAlphaDate() && isLetterPage()) {
-                const maleId = document
-                    .querySelector('[data-testid="man-external_id"]')
-                    ?.textContent?.replace(/\D/g, '') || '';
-                const operatorId = document
-                    .querySelector('[data-testId="woman-external_id"]')
-                    ?.textContent?.replace(/\D/g, '') || '';
-                if (operatorId && maleId) {
-                    const medias = await getSentLetterMedias(operatorId, maleId);
-                    setSentMedias(medias);
-                }
+            if (!toast.isActive('success')) {
+                toast({ title: 'Done!', status: 'success', id: 'success', duration: 1000 });
             }
-            toast({ title: 'Medias are loaded!', status: 'success' });
-        }
-        catch (error) {
-            console.error('Error loading medias:', error);
-            toast({ title: 'Error!', status: 'error' });
-        }
-        finally {
-            toast.close(loadingToast);
+        } catch (error) {
+            console.error(error);
+        } finally {
+            if (toast.isActive('scan')) toast.close('scan');
         }
     };
+
     (0,react.useEffect)(() => {
         getMedias();
-    }, []);
+        const timer = setInterval(() => {
+             const popup = document.querySelector('.upload_popup') || document.querySelector('.chat_input_upload_popup') || document.querySelector('[class*="upload_popup"]');
+             if (popup && popup !== popupElement) {
+                 if (getComputedStyle(popup).position === 'static') popup.style.position = 'relative';
+                 setPopupElement(popup);
+             }
+        }, 1000);
+        return () => clearInterval(timer);
+    }, [popupElement]);
+
     const getMediaTarget = (mediaUrl) => {
         if (activeTab === 'audio') {
             return document.querySelector(`.upload_popup_tabs_content_audio_item:has(audio[src="${mediaUrl}"])`);
-        }
-        else {
+        } else {
             return document.querySelector(`.upload_popup_tabs_content_item:has(img[src="${mediaUrl}"])`);
         }
     };
-    return ((0,jsx_runtime.jsx)(jsx_runtime.Fragment, { children: sentMedias.map((media, index) => {
+
+    return ((0,jsx_runtime.jsxs)(react.Fragment, { children: [
+        sentMedias.map((media, index) => {
             const targetElement = getMediaTarget(media.content);
-            if (!targetElement)
-                return null;
-            // Make target relative for absolute positioning
+            if (!targetElement) return null;
             targetElement.style.position = 'relative';
             if (activeTab === 'audio') {
                 return (0,react_dom.createPortal)((0,jsx_runtime.jsxs)(Flex, { gap: "5px", position: "absolute", bottom: "5px", left: "50%", transform: "translateX(-50%)", children: [media.from === MediaSource.LETTER && ((0,jsx_runtime.jsxs)(HStack, { spacing: "3px", background: "#00ff00", borderRadius: "3px", padding: "2px", children: [media.isViewed && (0,jsx_runtime.jsx)(TickIcon, { width: "20px", height: "20px" }), (0,jsx_runtime.jsx)(EnvelopeIcon, { width: "20px", height: "20px" })] })), media.from === MediaSource.CHAT && ((0,jsx_runtime.jsxs)(HStack, { spacing: "3px", background: "#00ff00", borderRadius: "3px", padding: "2px", children: [media.isViewed && (0,jsx_runtime.jsx)(TickIcon, { width: "20px", height: "20px" }), (0,jsx_runtime.jsx)(ChatIcon, { width: "20px", height: "20px" })] }))] }, index), targetElement);
             }
             return (0,react_dom.createPortal)((0,jsx_runtime.jsxs)(react.Fragment, { children: [media.from === MediaSource.LETTER && ((0,jsx_runtime.jsxs)(HStack, { style: { ...commonStyle, bottom: '35px', left: '5px' }, spacing: "3px", children: [media.isViewed && (0,jsx_runtime.jsx)(TickIcon, { width: "20px", height: "20px" }), (0,jsx_runtime.jsx)(EnvelopeIcon, { width: "20px", height: "20px" })] })), media.from === MediaSource.CHAT && ((0,jsx_runtime.jsxs)(HStack, { style: { ...commonStyle, bottom: '35px', right: '5px' }, spacing: "3px", children: [media.isViewed && (0,jsx_runtime.jsx)(TickIcon, { width: "20px", height: "20px" }), (0,jsx_runtime.jsx)(ChatIcon, { width: "20px", height: "20px" })] }))] }, index), targetElement);
-        }) }));
+        }),
+        popupElement && (0,react_dom.createPortal)(
+            (0,jsx_runtime.jsx)(Button, {
+                size: "xs",
+                colorScheme: "red",
+                onClick: (e) => { e.stopPropagation(); getMedias(); },
+                style: { position: "absolute", top: "10px", left: "1100px", zIndex: 9999 },
+                children: "SCAN"
+            }),
+            popupElement
+        )
+    ] }));
 };
 
 ;// ./src/content-script/services/earnings.service.ts
@@ -28559,148 +28514,217 @@ const DEFAULT_SETTINGS = {
     hideHdr: false,
 };
 const ContentEarningsPanel = () => {
+    // 1. УБРАЛИ ЖЕСТКИЙ ТОКЕН (Скрипт ищет сам)
+    const BACKUP_TOKEN = ""; 
+
+    const DEFAULT_VARS = { interval: 15, fade: 10, rows: 50, noMsg: false, noStk: false, hideHdr: false };
+    
+    // ПОЛНЫЙ СПИСОК КАТЕГОРИЙ
+    const LABELS = {
+        'SENT_TEXT': 'Messages',
+        'SENT_MAIL': 'Mails Sent',
+        'SENT_IMAGE': 'Photos Sent',
+        'READ_MAIL': 'Mails Read',
+        'SENT_STICKER': 'Stickers',
+        'SENT_AUDIO': 'Audio Sent',
+        'SENT_VIDEO': 'Video Sent',
+        'SENT_IMAGE_MAIL': 'Mail Photos',
+        'SENT_VIRTUAL_GIFT': 'Gifts Sent',
+        'GET_IMAGE_MAIL': 'Incoming Mail Pic',
+        'GET_AUDIO': 'Incoming Audio',
+        'GET_AUDIO_MAIL': 'Incoming Mail Audio',
+        'SENT_AUDIO_MAIL': 'Mail Audio Sent',
+        'GET_VIDEO': 'Incoming Video',
+        'GET_VIDEO_MAIL': 'Incoming Mail Video',
+        'SENT_VIDEO_MAIL': 'Mail Video Sent',
+        'MAKE_ORDER_APPROVE': 'Order Approved',
+        'GET_VIDEO_SHOW': 'Video Show',
+        'GET_CONTACT_APPROVE': 'Contact Approved',
+        'APPRECIATION': 'Appreciation',
+        'total': 'TOTAL'
+    };
+
     const [total, setTotal] = (0,react.useState)(0);
-    const [diff, setDiff] = (0,react.useState)(null);
-    const [transactions, setTransactions] = (0,react.useState)([]);
-    const [mappings, setMappings] = (0,react.useState)({});
-    const [settings, setSettings] = (0,react.useState)(DEFAULT_SETTINGS);
-    const [previousTotal, setPreviousTotal] = (0,react.useState)(null);
+    const [currentDateDisplay, setCurrentDateDisplay] = (0,react.useState)('');
+    const [diffLabel, setDiffLabel] = (0,react.useState)(null); 
+    const [diffAmount, setDiffAmount] = (0,react.useState)(null);
+    const [stats, setStats] = (0,react.useState)([]);
+    const [settings, setSettings] = (0,react.useState)(DEFAULT_VARS);
+    
+    const prevStatsRef = (0,react.useRef)({}); 
+    const isFirstRun = (0,react.useRef)(true);
+
     const [showDiff, setShowDiff] = (0,react.useState)(false);
     const [showSettings, setShowSettings] = (0,react.useState)(false);
     const [containerElement, setContainerElement] = (0,react.useState)(null);
-    // Load settings from storage
+
+    // GMT+0 (UTC)
+    const getFormattedDate = (date) => {
+        const year = date.getUTCFullYear();
+        const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+        const day = String(date.getUTCDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    };
+
+    // --- АВТО-ПОИСК ТОКЕНА ---
+    const findAutoToken = () => {
+        try {
+            const keys = ['token', 'access_token', 'auth', 'user_token', 'api_token'];
+            for (let key of keys) {
+                const val = localStorage.getItem(key);
+                if (val && val.startsWith('eyJ')) return val;
+            }
+            for (let i = 0; i < localStorage.length; i++) {
+                const key = localStorage.key(i);
+                const val = localStorage.getItem(key);
+                if (val && typeof val === 'string' && val.startsWith('eyJ') && val.length > 150) {
+                    return val;
+                }
+            }
+        } catch (e) {}
+        return BACKUP_TOKEN;
+    };
+
     (0,react.useEffect)(() => {
-        chrome.storage.local.get({ contentEarningsSettings: DEFAULT_SETTINGS }, (result) => {
+        chrome.storage.local.get({ contentEarningsSettings: DEFAULT_VARS }, (result) => {
             setSettings(result.contentEarningsSettings);
         });
     }, []);
-    // Save settings to storage
+
     const saveSettings = (0,react.useCallback)((newSettings) => {
         setSettings(newSettings);
         chrome.storage.local.set({ contentEarningsSettings: newSettings });
     }, []);
-    // Find container element on mount
+
     (0,react.useEffect)(() => {
-        const findContainer = () => {
+        const checkContainer = () => {
+            if (containerElement && document.body.contains(containerElement)) return;
             const container = document.querySelector('.styles_clmn_4_block_list__z5m2K');
             if (container && container instanceof HTMLElement) {
                 setContainerElement(container);
-                return true;
             }
-            return false;
         };
-        if (!findContainer()) {
-            const observer = new MutationObserver(() => {
-                if (findContainer()) {
-                    observer.disconnect();
-                }
-            });
-            observer.observe(document.body, { childList: true, subtree: true });
-            return () => observer.disconnect();
-        }
-    }, []);
-    // Fetch earnings data
+        checkContainer();
+        const intervalId = setInterval(checkContainer, 1000);
+        return () => clearInterval(intervalId);
+    }, [containerElement]);
+
     const fetchEarnings = (0,react.useCallback)(async () => {
-        const token = localStorage.getItem('token');
-        if (!token) {
-            console.warn('[ContentEarnings] No token found');
-            return;
-        }
-        const today = new Date().toISOString().slice(0, 10);
-        const url = `https://alpha.date/api/v3/operstat/profileAction?date_from=${today}&date_to=${today}`;
+        const token = findAutoToken(); 
+        if (!token) return;
+
+        const now = new Date();
+        const todayStr = getFormattedDate(now);
+        setCurrentDateDisplay(todayStr + ' (UTC)');
+
+        const past = new Date();
+        past.setUTCDate(now.getUTCDate() - 1);
+        
+        const dateTo = todayStr;
+        const dateFrom = getFormattedDate(past);
+
+        const url = `/api/v3/operstat/profileActionGrouped?date_from=${dateFrom}&date_to=${dateTo}`;
+        
         try {
             const response = await fetch(url, {
                 credentials: 'include',
-                headers: {
-                    'accept': 'application/json, text/plain, */*',
-                    'authorization': `Bearer ${token}`,
-                },
+                headers: { 'authorization': `Bearer ${token}`, 'accept': 'application/json, text/plain, */*' }
             });
-            if (response.status === 429) {
-                console.warn('[ContentEarnings] Rate limited (429), will retry on next interval');
-                return;
-            }
-            if (!response.ok) {
-                console.error('[ContentEarnings] API error:', response.status, response.statusText);
-                return;
-            }
+            
+            if (!response.ok) return;
+
             const data = await response.json();
-            if (!data.status) {
-                console.warn('[ContentEarnings] Response status false');
-                return;
+            
+            if (data && data.response && Array.isArray(data.response)) {
+                let targetStats = data.response.find(item => item.date === todayStr);
+                if (!targetStats) targetStats = { total: "0.00" };
+
+                const currentTotal = parseFloat(targetStats.total || 0);
+                setTotal(currentTotal);
+
+                if (!isFirstRun.current) {
+                    const prevStats = prevStatsRef.current; 
+                    let foundDiff = false;
+
+                    Object.keys(targetStats).forEach(key => {
+                        if (key === 'date' || key === 'total') return;
+                        const currentVal = parseFloat(targetStats[key] || 0);
+                        const prevVal = parseFloat(prevStats[key] || 0);
+
+                        if (currentVal > prevVal) {
+                            const difference = currentVal - prevVal;
+                            setDiffAmount(difference);
+                            setDiffLabel(LABELS[key] || key); 
+                            setShowDiff(true);
+                            foundDiff = true;
+                            setTimeout(() => setShowDiff(false), settings.fade * 1000);
+                        }
+                    });
+
+                    if (!foundDiff && prevStats.total && currentTotal > parseFloat(prevStats.total)) {
+                        setDiffAmount(currentTotal - parseFloat(prevStats.total));
+                        setDiffLabel(null); 
+                        setShowDiff(true);
+                        setTimeout(() => setShowDiff(false), settings.fade * 1000);
+                    }
+                }
+
+                prevStatsRef.current = targetStats;
+                isFirstRun.current = false;
+
+                const details = Object.entries(targetStats)
+                    .filter(([key, value]) => key !== 'date' && key !== 'total' && parseFloat(value) > 0)
+                    .map(([key, value]) => ({
+                        label: LABELS[key] || key,
+                        amount: parseFloat(value)
+                    }))
+                    .sort((a, b) => b.amount - a.amount);
+
+                setStats(details);
             }
-            const txns = (Array.isArray(data.response) && data.response.length) ? data.response[0] : [];
-            if (!txns.length) {
-                setTransactions([]);
-                setTotal(0);
-                setPreviousTotal(null);
-                return;
-            }
-            setTransactions(txns);
-            const newTotal = txns.reduce((sum, t) => sum + parseFloat(t.operator_price), 0);
-            setTotal(newTotal);
-            if (previousTotal !== null && newTotal > previousTotal) {
-                const increase = newTotal - previousTotal;
-                setDiff(increase);
-                setShowDiff(true);
-                setTimeout(() => setShowDiff(false), settings.fade * 1000);
-            }
-            setPreviousTotal(newTotal);
+        } catch (error) { 
+            console.error('[Earnings] Error:', error); 
         }
-        catch (error) {
-            console.error('[ContentEarnings] Fetch error:', error);
-        }
-    }, [previousTotal, settings.fade]);
-    // Load chat mappings from storage
-    const loadMappings = (0,react.useCallback)(async () => {
-        const result = await chrome.storage.local.get({ adbChatMap: {} });
-        const chatMap = result.adbChatMap || {};
-        // Convert to simple key->chat_uid mapping
-        const mappingDict = {};
-        for (const [key, value] of Object.entries(chatMap)) {
-            if (value && typeof value === 'object' && 'chat_uid' in value) {
-                mappingDict[key] = value.chat_uid;
-            }
-        }
-        setMappings(mappingDict);
-    }, []);
-    // Load mappings on mount and after transactions update
-    (0,react.useEffect)(() => {
-        loadMappings();
-    }, [loadMappings, transactions]);
-    // Fetch on mount and interval
+    }, [settings.fade]);
+
     (0,react.useEffect)(() => {
         fetchEarnings();
-        const timer = setInterval(fetchEarnings, settings.interval * 1000);
+        const timer = setInterval(fetchEarnings, 15000);
         return () => clearInterval(timer);
-    }, [fetchEarnings, settings.interval]);
-    // Filter transactions based on settings
-    const filteredTransactions = transactions
-        .filter((t) => {
-        if (settings.noMsg && ['SENT_TEXT', 'SENT_MAIL', 'SENT_MAIL_FIRST', 'SENT_MAIL_SECOND'].includes(t.action_type))
-            return false;
-        if (settings.noStk && t.action_type === 'SENT_STICKER')
-            return false;
-        return true;
-    })
-        .slice(0, settings.rows);
-    if (!containerElement || settings.hideHdr) {
-        return null;
-    }
-    return (0,react_dom.createPortal)((0,jsx_runtime.jsxs)(Box, { bg: "white", borderWidth: "1px", borderColor: "gray.300", borderRadius: "md", p: 3, mb: 3, boxShadow: "sm", fontSize: "sm", fontFamily: "system-ui", children: [(0,jsx_runtime.jsxs)(HStack, { justify: "space-between", mb: 2, children: [(0,jsx_runtime.jsxs)(HStack, { spacing: 2, children: [(0,jsx_runtime.jsxs)(Text, { fontWeight: "bold", fontSize: "md", children: ["$", total.toFixed(2)] }), showDiff && diff !== null && ((0,jsx_runtime.jsxs)(Text, { color: "green.500", fontSize: "sm", fontWeight: "bold", children: ["+$", diff.toFixed(2)] }))] }), (0,jsx_runtime.jsx)(IconButton, { "aria-label": "Settings", icon: showSettings ? (0,jsx_runtime.jsx)(Close_CloseIcon, {}) : (0,jsx_runtime.jsx)(SettingsIcon, {}), size: "xs", variant: "ghost", onClick: () => setShowSettings(!showSettings) })] }), showSettings && ((0,jsx_runtime.jsxs)(VStack, { spacing: 2, align: "stretch", mb: 3, p: 2, bg: "gray.50", borderRadius: "md", children: [(0,jsx_runtime.jsxs)(HStack, { children: [(0,jsx_runtime.jsxs)(Text, { fontSize: "xs", minW: "80px", children: ["Interval: ", settings.interval, "s"] }), (0,jsx_runtime.jsxs)(Slider, { min: 5, max: 180, step: 5, value: settings.interval, onChange: (val) => saveSettings({ ...settings, interval: val }), children: [(0,jsx_runtime.jsx)(SliderTrack, { children: (0,jsx_runtime.jsx)(SliderFilledTrack, {}) }), (0,jsx_runtime.jsx)(SliderThumb, {})] })] }), (0,jsx_runtime.jsxs)(HStack, { children: [(0,jsx_runtime.jsxs)(Text, { fontSize: "xs", minW: "80px", children: ["Fade: ", settings.fade, "s"] }), (0,jsx_runtime.jsxs)(Slider, { min: 0, max: 60, step: 1, value: settings.fade, onChange: (val) => saveSettings({ ...settings, fade: val }), children: [(0,jsx_runtime.jsx)(SliderTrack, { children: (0,jsx_runtime.jsx)(SliderFilledTrack, {}) }), (0,jsx_runtime.jsx)(SliderThumb, {})] })] }), (0,jsx_runtime.jsxs)(HStack, { children: [(0,jsx_runtime.jsx)(Text, { fontSize: "xs", minW: "80px", children: "Rows:" }), (0,jsx_runtime.jsx)(Input, { type: "number", size: "sm", min: 0, max: 100, value: settings.rows, onChange: (e) => saveSettings({ ...settings, rows: Number(e.target.value) }) })] }), (0,jsx_runtime.jsx)(Checkbox, { size: "sm", isChecked: settings.noMsg, onChange: (e) => saveSettings({ ...settings, noMsg: e.target.checked }), children: "Exclude Messages" }), (0,jsx_runtime.jsx)(Checkbox, { size: "sm", isChecked: settings.noStk, onChange: (e) => saveSettings({ ...settings, noStk: e.target.checked }), children: "Exclude Stickers" }), (0,jsx_runtime.jsx)(Checkbox, { size: "sm", isChecked: settings.hideHdr, onChange: (e) => saveSettings({ ...settings, hideHdr: e.target.checked }), children: "Hide Panel" })] })), (0,jsx_runtime.jsx)(VStack, { spacing: 1, align: "stretch", children: filteredTransactions.map((t, idx) => {
-                    const key = `${t.user_id}-${t.profile_id}`;
-                    const chatUid = mappings[key];
-                    const label = ACTION_LABELS[t.action_type] || t.action_type;
-                    const time = new Date(t.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                    const isMailAction = label.includes('Mail');
-                    const href = chatUid
-                        ? isMailAction
-                            ? `https://alpha.date/letter/${chatUid}`
-                            : `https://alpha.date/chat/${chatUid}`
-                        : null;
-                    const content = ((0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [(0,jsx_runtime.jsxs)(Text, { minW: "40px", textAlign: "right", fontWeight: "bold", color: "green.600", children: ["$", parseFloat(t.operator_price).toFixed(2)] }), (0,jsx_runtime.jsx)(Text, { flex: 1, children: label }), (0,jsx_runtime.jsx)(Text, { minW: "35px", textAlign: "right", color: "gray.500", children: time })] }));
-                    return href ? ((0,jsx_runtime.jsx)(HStack, { as: "a", href: href, target: "_self", spacing: 2, fontSize: "xs", fontFamily: "monospace", p: 1, borderRadius: "sm", bg: "gray.50", cursor: "pointer", textDecoration: "none", _hover: { bg: 'gray.200' }, children: content }, idx)) : ((0,jsx_runtime.jsx)(HStack, { spacing: 2, fontSize: "xs", fontFamily: "monospace", p: 1, borderRadius: "sm", bg: "gray.50", title: "Unknown", children: content }, idx));
-                }) })] }), containerElement);
+    }, [fetchEarnings]);
+
+    if (!containerElement) return null;
+
+    return (0,react_dom.createPortal)((0,jsx_runtime.jsxs)(Box, { 
+        bg: "white", borderWidth: "1px", borderColor: "gray.300", borderRadius: "md", p: 3, mb: 3, boxShadow: "sm", fontSize: "sm", fontFamily: "system-ui", 
+        children: [
+            (0,jsx_runtime.jsxs)(HStack, { justify: "space-between", mb: 2, children: [
+                (0,jsx_runtime.jsxs)(HStack, { spacing: 2, children: [
+                    (0,jsx_runtime.jsxs)(VStack, { spacing: 0, align: "start", children: [
+                        (0,jsx_runtime.jsxs)(Text, { fontWeight: "bold", fontSize: "md", children: ["$", total.toFixed(2)] }),
+                        (0,jsx_runtime.jsx)(Text, { fontSize: "xs", color: "gray.400", children: currentDateDisplay }) 
+                    ]}),
+                    showDiff && diffAmount !== null && ((0,jsx_runtime.jsxs)(Text, { 
+                        color: "green.500", fontSize: "sm", fontWeight: "bold", 
+                        children: ["+$", diffAmount.toFixed(2), diffLabel ? ` (${diffLabel})` : ""] 
+                    }))
+                ]}),
+                (0,jsx_runtime.jsx)(IconButton, { "aria-label": "Settings", icon: showSettings ? (0,jsx_runtime.jsx)(Close_CloseIcon, {}) : (0,jsx_runtime.jsx)(SettingsIcon, {}), size: "xs", variant: "ghost", onClick: () => setShowSettings(!showSettings) })
+            ]}),
+            showSettings && ((0,jsx_runtime.jsxs)(VStack, { spacing: 2, align: "stretch", mb: 3, p: 2, bg: "gray.50", borderRadius: "md", children: [
+                (0,jsx_runtime.jsxs)(HStack, { children: [(0,jsx_runtime.jsxs)(Text, { fontSize: "xs", minW: "80px", children: ["Interval: 15s"] })] }),
+                (0,jsx_runtime.jsx)(Checkbox, { size: "sm", isChecked: settings.hideHdr, onChange: (e) => saveSettings({ ...settings, hideHdr: e.target.checked }), children: "Hide Panel" })
+            ]})),
+            (0,jsx_runtime.jsx)(VStack, { spacing: 1, align: "stretch", children: stats.map((item, idx) => {
+                return ((0,jsx_runtime.jsx)(HStack, { spacing: 2, fontSize: "xs", fontFamily: "monospace", p: 1, borderRadius: "sm", bg: "gray.50", children: 
+                    (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [
+                        (0,jsx_runtime.jsxs)(Text, { minW: "40px", textAlign: "right", fontWeight: "bold", color: "green.600", children: ["$", item.amount.toFixed(2)] }),
+                        (0,jsx_runtime.jsx)(Text, { flex: 1, children: item.label })
+                    ]})
+                }, idx));
+            })})
+        ] 
+    }), containerElement);
 };
 /* harmony default export */ const earnings_ContentEarningsPanel = (ContentEarningsPanel);
 
