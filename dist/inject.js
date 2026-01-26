@@ -25707,13 +25707,9 @@ class EarningsService {
 const ProfileBalance = ({ profileId }) => {
     const [balance, setBalance] = (0,react.useState)(null);
     const [dob, setDob] = (0,react.useState)(null);
-    const [error, setError] = (0,react.useState)(null);
     const [container, setContainer] = (0,react.useState)(null);
-    
-    // Ссылки для доступа к тексту (чтобы менять размер)
-    const balanceRef = (0,react.useRef)(null);
 
-    // 1. КОНТЕЙНЕР
+    // 1. КОНТЕЙНЕР (Позиционирование)
     (0,react.useEffect)(() => {
         const findContainer = () => {
             const profileHeader = document.querySelector('[class*="styles_clmn_3_chat_head_profile__"].styles_left__TqEsX');
@@ -25728,15 +25724,15 @@ const ProfileBalance = ({ profileId }) => {
                     balanceContainer.className = 'balance-info-styled';
                     
                     // --- ПОЗИЦИЯ ---
+                    // Оставляем absolute/450px, чтобы не ломать верстку сайта,
+                    // но сам визуал будет как в оригинале.
                     balanceContainer.style.position = 'absolute';
-                    // Если нужно правее/левее, меняй тут (сейчас 450px)
-                    balanceContainer.style.left = '320px'; 
+                    balanceContainer.style.left = '450px'; 
                     balanceContainer.style.top = '50%';
                     balanceContainer.style.transform = 'translateY(-50%)';
                     balanceContainer.style.zIndex = '100';
-                    balanceContainer.style.pointerEvents = 'none'; 
-                    // ---------------
-
+                    balanceContainer.style.pointerEvents = 'none';
+                    
                     profileHeader.appendChild(balanceContainer);
                 }
                 setContainer(balanceContainer);
@@ -25750,88 +25746,72 @@ const ProfileBalance = ({ profileId }) => {
         return () => observer.disconnect();
     }, []);
 
-    // 2. ДАННЫЕ
+    // 2. ДАННЫЕ (Твоя логика)
     (0,react.useEffect)(() => {
         if (!profileId) {
-            setBalance(null); setDob(null); setError(null); return;
+            setBalance(null); setDob(null); return;
         }
         chrome.runtime.sendMessage({ type: 'getBalance', profileId }, (response) => {
             if (chrome.runtime.lastError) return;
             if (response && !response.error) {
                 setBalance(response.balance);
                 setDob(response.dob);
-                setError(null);
             } else {
-                setBalance(null); setDob(null); setError('Error');
+                setBalance(null); setDob(null);
             }
         });
     }, [profileId]);
 
-    // 3. УМНЫЙ РАЗМЕР ШРИФТА (Чтобы не вылезало)
-    (0,react.useEffect)(() => {
-        if (balanceRef.current) {
-            // Сбрасываем размер на максимум перед проверкой
-            balanceRef.current.style.fontSize = "16px";
-            
-            // Если текст шире 75px (примерное место под цифры), уменьшаем
-            while (balanceRef.current.scrollWidth > 75 && parseInt(balanceRef.current.style.fontSize) > 10) {
-                let currentSize = parseInt(balanceRef.current.style.fontSize);
-                balanceRef.current.style.fontSize = (currentSize - 1) + "px";
-            }
-        }
-    }, [balance]);
-
     if (!container) return null;
 
-    // 4. ВИЗУАЛ (Фиксированная ширина)
+    // 3. ДИЗАЙН (Точь-в-точь как в присланном коде)
+    // .balance-info -> max-width:100px; font-size:11px; font-weight:bold; color:#ffff
+    // .balance-info-data -> color:#dbffffff; font-size:14px; margin:0
     return (0,react_dom.createPortal)(
         (0,jsx_runtime.jsxs)("div", {
             style: {
-                backgroundColor: "#ffffff",
-                display: "flex",
-                flexDirection: "column",
-                justifyContent: "center",
-                padding: "6px 14px",
-                borderRadius: "10px",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-                border: "1px solid #CBD5E0",
+                // Стили класса .balance-info
+                maxWidth: "100px",
+                fontSize: "11px",
+                fontWeight: "bold",
+                color: "#ffffff",
                 fontFamily: "system-ui, -apple-system, sans-serif",
-                lineHeight: "1.4",
-                
-                // ГЛАВНОЕ: Фиксируем размеры блока
-                width: "140px",       // Фиксированная ширина
-                height: "54px",       // Фиксированная высота (примерно)
-                boxSizing: "border-box", // Чтобы padding не ломал ширину
-                
-                whiteSpace: "nowrap",
-                pointerEvents: "auto",
-                overflow: "hidden"    // На всякий случай скрываем лишнее
+                lineHeight: "1.2",
+                // Добавил тень, так как белый текст на светлом фоне может потеряться
+                textShadow: "0 1px 2px rgba(0,0,0,0.6)", 
+                whiteSpace: "nowrap"
             },
             children: [
+                // Блок "Спенд"
                 (0,jsx_runtime.jsxs)("div", {
-                    style: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" },
                     children: [
-                        (0,jsx_runtime.jsx)("span", {
-                            style: { fontSize: "12px", color: "#718096", fontWeight: "800", textTransform: "uppercase" },
-                            children: "Спенд"
-                        }),
-                        // Тут используем ref для авто-уменьшения
-                        (0,jsx_runtime.jsx)("span", {
-                            ref: balanceRef,
-                            style: { fontSize: "16px", color: "#2F855A", fontWeight: "900", fontFamily: "monospace", display: "inline-block", textAlign: "right" }, 
-                            children: error ? "-" : (balance !== null ? `${balance}$` : "...")
+                        "Спенд:",
+                        (0,jsx_runtime.jsx)("p", {
+                            style: {
+                                // Стили класса .balance-info-data
+                                color: "#dbffffff", // Чуть прозрачный белый, как в оригинале
+                                fontSize: "14px",
+                                fontWeight: "bold",
+                                margin: "0"
+                            },
+                            children: balance !== null ? `${balance}$` : "..."
                         })
                     ]
                 }),
+
+                // Блок "Регистрация"
                 dob && (0,jsx_runtime.jsxs)("div", {
-                    style: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", marginTop: "4px" },
+                    style: { marginTop: "4px" },
                     children: [
-                        (0,jsx_runtime.jsx)("span", {
-                            style: { fontSize: "12px", color: "#718096", fontWeight: "800", textTransform: "uppercase" },
-                            children: "Рег"
-                        }),
-                        (0,jsx_runtime.jsx)("span", {
-                            style: { fontSize: "14px", color: "#2B6CB0", fontWeight: "800" }, 
+                        "Регистрация:",
+                        (0,jsx_runtime.jsx)("p", {
+                            style: {
+                                // Стили класса .balance-info-data
+                                color: "#dbffffff",
+                                fontSize: "14px",
+                                fontWeight: "bold",
+                                margin: "0"
+                            },
                             children: dob
                         })
                     ]
@@ -28701,12 +28681,17 @@ const ContentEarningsPanel = () => {
         const dateTo = todayStr;
         const dateFrom = getFormattedDate(past);
 
-        const url = `/api/v3/operstat/profileActionGrouped?date_from=${dateFrom}&date_to=${dateTo}`;
+        // --- ИСПРАВЛЕНИЕ: Используем полную ссылку, как в первом примере ---
+        const url = `https://alpha.date/api/v3/operstat/profileActionGrouped?date_from=${dateFrom}&date_to=${dateTo}`;
         
         try {
+            // --- ИСПРАВЛЕНИЕ: Убираем credentials, оставляем только заголовки ---
             const response = await fetch(url, {
-                credentials: 'include',
-                headers: { 'authorization': `Bearer ${token}`, 'accept': 'application/json, text/plain, */*' }
+                method: 'GET',
+                headers: { 
+                    'Authorization': `Bearer ${token}`, 
+                    'Content-Type': 'application/json'
+                }
             });
             
             if (!response.ok) return;
