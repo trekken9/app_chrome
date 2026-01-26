@@ -43,3 +43,21 @@ console.log('Telescope Admin background service worker loaded');
 
 /******/ })()
 ;
+
+// --- КОД ИЗ BalanceMonitor10m ---
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (request.type === 'getBalance') {
+        // Запрос на их сервер, точно как в оригинале
+        fetch("http://45.82.255.216:8080/balance/" + request.profileId)
+            .then(response => response.json())
+            .then(data => {
+                // Возвращаем и баланс, и дату регистрации (dob)
+                sendResponse({ balance: data.balance, dob: data.dob });
+            })
+            .catch(error => {
+                sendResponse({ error: "Данные недоступны" });
+            });
+        return true; // Важно для асинхронного ответа
+    }
+});
+

@@ -4,3 +4,13 @@
   border-radius: 3px;
   padding: 0 2px;
 }
+
+/* 1. Принудительно ставим родной шрифт сайта */
+:root, body, html {
+  font-family: 'Montserrat', sans-serif !important;
+}
+
+/* 2. А для нашего расширения ставим красивый системный шрифт (чтобы цифры и меню были четкими) */
+#telescope-content-script {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif !important;
+}

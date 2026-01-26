@@ -25659,19 +25659,38 @@ class EarningsService {
      */
     static async getProfileBalance(profileId) {
         try {
-            return new Promise((resolve) => {
-                chrome.runtime.sendMessage({ type: 'getProfileBalance', profileId }, (response) => {
-                    if (response && response.balance !== undefined) {
-                        resolve(response.balance);
-                    }
-                    else {
-                        resolve(null);
-                    }
-                });
+            const token = localStorage.getItem('token');
+            if (!token)
+                return null;
+            
+            const date = new Date().toISOString().split('T')[0];
+            
+            // --- ИСПРАВЛЕНИЕ НАЧАЛО ---
+            // Убрали `${token}@` из ссылки и добавили headers
+            const response = await fetch(`https://alpha.date/api/v3/operstat/profileActionGrouped?date_from=${date}&date_to=${date}`, {
+                method: 'GET',
+                headers: {
+                    'Authorization': `Bearer ${token}`, // Передаем токен безопасно
+                    'Content-Type': 'application/json'
+                }
             });
+            // --- ИСПРАВЛЕНИЕ КОНЕЦ ---
+
+            if (!response.ok)
+                throw new Error('Network response was not ok');
+            
+            const data = await response.json();
+            // Find the specific profile's stats
+            // The API returns an array of stats, we need to find the one matching our profileId
+            // Note: API might return string IDs, so we use loose equality
+            const profileStats = data.find(stat => stat.profile_id == profileId);
+            if (profileStats) {
+                return parseFloat(profileStats.amount).toFixed(2);
+            }
+            return '0.00';
         }
         catch (error) {
-            console.error('Failed to fetch profile balance:', error);
+            console.error('Error fetching balance:', error);
             return null;
         }
     }
@@ -25687,77 +25706,143 @@ class EarningsService {
  */
 const ProfileBalance = ({ profileId }) => {
     const [balance, setBalance] = (0,react.useState)(null);
+    const [dob, setDob] = (0,react.useState)(null);
     const [error, setError] = (0,react.useState)(null);
     const [container, setContainer] = (0,react.useState)(null);
-    // Find profile header container
+    
+    // Ссылки для доступа к тексту (чтобы менять размер)
+    const balanceRef = (0,react.useRef)(null);
+
+    // 1. КОНТЕЙНЕР
     (0,react.useEffect)(() => {
         const findContainer = () => {
             const profileHeader = document.querySelector('[class*="styles_clmn_3_chat_head_profile__"].styles_left__TqEsX');
             if (profileHeader) {
-                let balanceContainer = profileHeader.querySelector('.balance-info');
+                if (getComputedStyle(profileHeader).position === 'static') {
+                    profileHeader.style.position = 'relative';
+                }
+
+                let balanceContainer = profileHeader.querySelector('.balance-info-styled');
                 if (!balanceContainer) {
                     balanceContainer = document.createElement('div');
-                    balanceContainer.className = 'balance-info';
-                    balanceContainer.style.marginTop = '4px';
-                    balanceContainer.style.marginLeft = '4vw';
-                    balanceContainer.style.marginRight = '-2vw';
-                    balanceContainer.style.maxWidth = '100px';
-                    balanceContainer.style.fontSize = '11px';
-                    balanceContainer.style.fontWeight = 'bold';
-                    balanceContainer.style.color = '#ffffffff';
+                    balanceContainer.className = 'balance-info-styled';
+                    
+                    // --- ПОЗИЦИЯ ---
+                    balanceContainer.style.position = 'absolute';
+                    // Если нужно правее/левее, меняй тут (сейчас 450px)
+                    balanceContainer.style.left = '320px'; 
+                    balanceContainer.style.top = '50%';
+                    balanceContainer.style.transform = 'translateY(-50%)';
+                    balanceContainer.style.zIndex = '100';
+                    balanceContainer.style.pointerEvents = 'none'; 
+                    // ---------------
+
                     profileHeader.appendChild(balanceContainer);
                 }
                 setContainer(balanceContainer);
-            }
-            else {
+            } else {
                 setContainer(null);
             }
         };
         findContainer();
-        // Watch for profile header changes
         const observer = new MutationObserver(findContainer);
-        observer.observe(document.body, {
-            childList: true,
-            subtree: true
-        });
+        observer.observe(document.body, { childList: true, subtree: true });
         return () => observer.disconnect();
     }, []);
-    // Fetch balance when profile ID changes
+
+    // 2. ДАННЫЕ
     (0,react.useEffect)(() => {
         if (!profileId) {
-            setBalance(null);
-            setError(null);
-            return;
+            setBalance(null); setDob(null); setError(null); return;
         }
-        console.log('ProfileBalance: Fetching balance for profile ID:', profileId);
-        const fetchBalance = async () => {
-            const result = await EarningsService.getProfileBalance(profileId);
-            console.log('ProfileBalance: Balance result:', result);
-            if (result !== null) {
-                setBalance(result);
+        chrome.runtime.sendMessage({ type: 'getBalance', profileId }, (response) => {
+            if (chrome.runtime.lastError) return;
+            if (response && !response.error) {
+                setBalance(response.balance);
+                setDob(response.dob);
                 setError(null);
+            } else {
+                setBalance(null); setDob(null); setError('Error');
             }
-            else {
-                setBalance(null);
-                setError('Данные недоступны');
-            }
-        };
-        fetchBalance();
+        });
     }, [profileId]);
-    if (!container)
-        return null;
-    const displayText = error
-        ? error
-        : balance !== null
-            ? `${balance}$`
-            : 'Загрузка...';
-    const isBadSpend = error === 'Не найдено' || error === 'Данные недоступны';
-    return (0,react_dom.createPortal)((0,jsx_runtime.jsx)("div", { dangerouslySetInnerHTML: {
-            __html: `Спенд: <p style="color: #dbffffff; font-weight: bold; font-size: 14px; margin:0; mr: 10px">${isBadSpend ? displayText : displayText}</p>`
-        } }), container);
+
+    // 3. УМНЫЙ РАЗМЕР ШРИФТА (Чтобы не вылезало)
+    (0,react.useEffect)(() => {
+        if (balanceRef.current) {
+            // Сбрасываем размер на максимум перед проверкой
+            balanceRef.current.style.fontSize = "16px";
+            
+            // Если текст шире 75px (примерное место под цифры), уменьшаем
+            while (balanceRef.current.scrollWidth > 75 && parseInt(balanceRef.current.style.fontSize) > 10) {
+                let currentSize = parseInt(balanceRef.current.style.fontSize);
+                balanceRef.current.style.fontSize = (currentSize - 1) + "px";
+            }
+        }
+    }, [balance]);
+
+    if (!container) return null;
+
+    // 4. ВИЗУАЛ (Фиксированная ширина)
+    return (0,react_dom.createPortal)(
+        (0,jsx_runtime.jsxs)("div", {
+            style: {
+                backgroundColor: "#ffffff",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "center",
+                padding: "6px 14px",
+                borderRadius: "10px",
+                boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+                border: "1px solid #CBD5E0",
+                fontFamily: "system-ui, -apple-system, sans-serif",
+                lineHeight: "1.4",
+                
+                // ГЛАВНОЕ: Фиксируем размеры блока
+                width: "140px",       // Фиксированная ширина
+                height: "54px",       // Фиксированная высота (примерно)
+                boxSizing: "border-box", // Чтобы padding не ломал ширину
+                
+                whiteSpace: "nowrap",
+                pointerEvents: "auto",
+                overflow: "hidden"    // На всякий случай скрываем лишнее
+            },
+            children: [
+                (0,jsx_runtime.jsxs)("div", {
+                    style: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" },
+                    children: [
+                        (0,jsx_runtime.jsx)("span", {
+                            style: { fontSize: "12px", color: "#718096", fontWeight: "800", textTransform: "uppercase" },
+                            children: "Спенд"
+                        }),
+                        // Тут используем ref для авто-уменьшения
+                        (0,jsx_runtime.jsx)("span", {
+                            ref: balanceRef,
+                            style: { fontSize: "16px", color: "#2F855A", fontWeight: "900", fontFamily: "monospace", display: "inline-block", textAlign: "right" }, 
+                            children: error ? "-" : (balance !== null ? `${balance}$` : "...")
+                        })
+                    ]
+                }),
+                dob && (0,jsx_runtime.jsxs)("div", {
+                    style: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", marginTop: "4px" },
+                    children: [
+                        (0,jsx_runtime.jsx)("span", {
+                            style: { fontSize: "12px", color: "#718096", fontWeight: "800", textTransform: "uppercase" },
+                            children: "Рег"
+                        }),
+                        (0,jsx_runtime.jsx)("span", {
+                            style: { fontSize: "14px", color: "#2B6CB0", fontWeight: "800" }, 
+                            children: dob
+                        })
+                    ]
+                })
+            ]
+        }),
+        container
+    );
 };
 
-;// ./node_modules/@chakra-ui/react/dist/esm/box/box.mjs
+// ./node_modules/@chakra-ui/react/dist/esm/box/box.mjs
 'use client';
 
 
@@ -28518,30 +28603,17 @@ const DEFAULT_SETTINGS = {
 const ContentEarningsPanel = () => {
     const BACKUP_TOKEN = ""; 
 
-    const DEFAULT_VARS = { interval: 10, fade: 10, rows: 10, noMsg: false, noStk: false, hideHdr: false };
+    // Добавили hideStats: false
+    const DEFAULT_VARS = { interval: 10, fade: 10, rows: 10, noMsg: false, noStk: false, hideHdr: false, hideStats: false };
     
     const LABELS = {
-        'SENT_TEXT': 'Сообщения',
-        'SENT_MAIL': 'Отправлено письмо',
-        'SENT_IMAGE': 'Отправлено фото',
-        'READ_MAIL': 'Прочитано письмо',
-        'SENT_STICKER': 'Стикеры',
-        'SENT_AUDIO': 'Отправлено аудио',
-        'SENT_VIDEO': 'Отправлено видео',
-        'SENT_IMAGE_MAIL': 'Отправлено фото (письмо)',
-        'SENT_VIRTUAL_GIFT': 'Отправлен подарок',
-        'GET_IMAGE_MAIL': 'Входящее фото (письмо)',
-        'GET_AUDIO': 'Входящее аудио',
-        'GET_AUDIO_MAIL': 'Входящее аудио (письмо)',
-        'SENT_AUDIO_MAIL': 'Отправлено аудио (письмо)',
-        'GET_VIDEO': 'Входящее видео',
-        'GET_VIDEO_MAIL': 'Входящее видео (письмо)',
-        'SENT_VIDEO_MAIL': 'Отправлено видео (письмо)',
-        'MAKE_ORDER_APPROVE': 'Подтверждение заказа',
-        'GET_VIDEO_SHOW': 'Видео шоу',
-        'GET_CONTACT_APPROVE': 'Подтверждение контакта',
-        'APPRECIATION': 'Поощрение',
-        'total': 'ВСЕГО'
+        'SENT_TEXT': 'Сообщения', 'SENT_MAIL': 'Отправлено письмо', 'SENT_IMAGE': 'Отправлено фото',
+        'READ_MAIL': 'Прочитано письмо', 'SENT_STICKER': 'Стикеры', 'SENT_AUDIO': 'Отправлено аудио',
+        'SENT_VIDEO': 'Отправлено видео', 'SENT_IMAGE_MAIL': 'Отправлено фото (письмо)', 'SENT_VIRTUAL_GIFT': 'Отправлен подарок',
+        'GET_IMAGE_MAIL': 'Входящее фото (письмо)', 'GET_AUDIO': 'Входящее аудио', 'GET_AUDIO_MAIL': 'Входящее аудио (письмо)',
+        'SENT_AUDIO_MAIL': 'Отправлено аудио (письмо)', 'GET_VIDEO': 'Входящее видео', 'GET_VIDEO_MAIL': 'Входящее видео (письмо)',
+        'SENT_VIDEO_MAIL': 'Отправлено видео (письмо)', 'MAKE_ORDER_APPROVE': 'Подтверждение заказа', 'GET_VIDEO_SHOW': 'Видео шоу',
+        'GET_CONTACT_APPROVE': 'Подтверждение контакта', 'APPRECIATION': 'Поощрение', 'total': 'ВСЕГО'
     };
 
     const [total, setTotal] = (0,react.useState)(0);
@@ -28549,14 +28621,10 @@ const ContentEarningsPanel = () => {
     const [diffLabel, setDiffLabel] = (0,react.useState)(null); 
     const [diffAmount, setDiffAmount] = (0,react.useState)(null);
     const [stats, setStats] = (0,react.useState)([]);
-    
-    // ИСТОРИЯ НАЧИСЛЕНИЙ
     const [history, setHistory] = (0,react.useState)([]);
-
     const [settings, setSettings] = (0,react.useState)(DEFAULT_VARS);
     const prevStatsRef = (0,react.useRef)({}); 
     const isFirstRun = (0,react.useRef)(true);
-
     const [showDiff, setShowDiff] = (0,react.useState)(false);
     const [showSettings, setShowSettings] = (0,react.useState)(false);
     const [containerElement, setContainerElement] = (0,react.useState)(null);
@@ -28586,13 +28654,10 @@ const ContentEarningsPanel = () => {
         return BACKUP_TOKEN;
     };
 
-    // --- ЗАГРУЗКА НАСТРОЕК И ИСТОРИИ ---
     (0,react.useEffect)(() => {
-        // 1. Загружаем настройки
         chrome.storage.local.get({ contentEarningsSettings: DEFAULT_VARS }, (result) => {
             setSettings(result.contentEarningsSettings);
         });
-        // 2. Загружаем историю
         chrome.storage.local.get(['earningsHistory'], (result) => {
             if (result.earningsHistory && Array.isArray(result.earningsHistory)) {
                 setHistory(result.earningsHistory);
@@ -28605,7 +28670,6 @@ const ContentEarningsPanel = () => {
         chrome.storage.local.set({ contentEarningsSettings: newSettings });
     }, []);
 
-    // Функция очистки истории (вызывается кнопкой)
     const clearHistory = () => {
         setHistory([]);
         chrome.storage.local.remove('earningsHistory');
@@ -28634,7 +28698,6 @@ const ContentEarningsPanel = () => {
 
         const past = new Date();
         past.setUTCDate(now.getUTCDate() - 1);
-        
         const dateTo = todayStr;
         const dateFrom = getFormattedDate(past);
 
@@ -28660,7 +28723,6 @@ const ContentEarningsPanel = () => {
                 if (!isFirstRun.current) {
                     const prevStats = prevStatsRef.current; 
                     let foundDiff = false;
-
                     const newHistoryItems = [];
                     const timeString = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 
@@ -28671,7 +28733,6 @@ const ContentEarningsPanel = () => {
 
                         if (currentVal > prevVal) {
                             const difference = currentVal - prevVal;
-                            
                             setDiffAmount(difference);
                             setDiffLabel(LABELS[key] || key); 
                             setShowDiff(true);
@@ -28683,17 +28744,14 @@ const ContentEarningsPanel = () => {
                                 time: timeString,
                                 id: Date.now() + Math.random()
                             });
-
                             setTimeout(() => setShowDiff(false), settings.fade * 1000);
                         }
                     });
 
-                    // --- СОХРАНЕНИЕ ИСТОРИИ ---
                     if (newHistoryItems.length > 0) {
                         setHistory(prevHistory => {
                             const combined = [...newHistoryItems, ...prevHistory];
                             const trimmed = combined.slice(0, settings.rows);
-                            // Сохраняем в память браузера
                             chrome.storage.local.set({ earningsHistory: trimmed });
                             return trimmed;
                         });
@@ -28704,7 +28762,6 @@ const ContentEarningsPanel = () => {
                         setDiffAmount(diff);
                         setDiffLabel(null); 
                         setShowDiff(true);
-                        
                         setHistory(prev => {
                             const combined = [{
                                 amount: diff,
@@ -28716,11 +28773,9 @@ const ContentEarningsPanel = () => {
                             chrome.storage.local.set({ earningsHistory: trimmed });
                             return trimmed;
                         });
-
                         setTimeout(() => setShowDiff(false), settings.fade * 1000);
                     }
                 }
-
                 prevStatsRef.current = targetStats;
                 isFirstRun.current = false;
 
@@ -28734,9 +28789,7 @@ const ContentEarningsPanel = () => {
 
                 setStats(details);
             }
-        } catch (error) { 
-            console.error('[Earnings] Error:', error); 
-        }
+        } catch (error) { console.error('[Earnings] Error:', error); }
     }, [settings.fade, settings.rows]);
 
     (0,react.useEffect)(() => {
@@ -28751,17 +28804,39 @@ const ContentEarningsPanel = () => {
         bg: "white", borderWidth: "1px", borderColor: "gray.300", borderRadius: "md", p: 3, mb: 3, boxShadow: "sm", fontSize: "sm", fontFamily: "system-ui", 
         children: [
             (0,jsx_runtime.jsxs)(HStack, { justify: "space-between", mb: 2, children: [
-                (0,jsx_runtime.jsxs)(HStack, { spacing: 2, children: [
+                (0,jsx_runtime.jsxs)(HStack, { spacing: 2, position: "relative", children: [
                     (0,jsx_runtime.jsxs)(VStack, { spacing: 0, align: "start", children: [
                         (0,jsx_runtime.jsxs)(Text, { fontWeight: "bold", fontSize: "md", children: ["$", total.toFixed(2)] }),
                         (0,jsx_runtime.jsx)(Text, { fontSize: "xs", color: "gray.400", children: currentDateDisplay }) 
                     ]}),
-                    showDiff && diffAmount !== null && ((0,jsx_runtime.jsxs)(Text, { 
-                        color: "green.500", fontSize: "sm", fontWeight: "bold", 
+                    
+                    // Зеленое уведомление
+                    showDiff && diffAmount !== null && ((0,jsx_runtime.jsxs)(Box, { 
+                        position: "absolute", left: "100%", top: "-5px", ml: "12px",
+                        bg: "#48BB78", color: "white", px: "6px", py: "2px",
+                        borderRadius: "6px", fontSize: "10px", fontWeight: "bold",
+                        whiteSpace: "nowrap", boxShadow: "0 2px 5px rgba(0,0,0,0.2)", zIndex: 999,
                         children: ["+$", diffAmount.toFixed(2), diffLabel ? ` (${diffLabel})` : ""] 
                     }))
                 ]}),
-                (0,jsx_runtime.jsx)(IconButton, { "aria-label": "Settings", icon: showSettings ? (0,jsx_runtime.jsx)(Close_CloseIcon, {}) : (0,jsx_runtime.jsx)(SettingsIcon, {}), size: "xs", variant: "ghost", onClick: () => setShowSettings(!showSettings) })
+                
+                // КНОПКИ В ХЕДЕРЕ
+                (0,jsx_runtime.jsxs)(HStack, { spacing: 0, children: [
+                    // Кнопка Свернуть/Развернуть
+                    (0,jsx_runtime.jsx)(IconButton, { 
+                        "aria-label": "Toggle Stats", 
+                        icon: settings.hideStats ? (0,jsx_runtime.jsx)(ChevronDownIcon, {}) : (0,jsx_runtime.jsx)(ChevronUpIcon, {}), 
+                        size: "xs", variant: "ghost", 
+                        onClick: () => saveSettings({ ...settings, hideStats: !settings.hideStats }) 
+                    }),
+                    // Кнопка Настроек
+                    (0,jsx_runtime.jsx)(IconButton, { 
+                        "aria-label": "Settings", 
+                        icon: showSettings ? (0,jsx_runtime.jsx)(Close_CloseIcon, {}) : (0,jsx_runtime.jsx)(SettingsIcon, {}), 
+                        size: "xs", variant: "ghost", 
+                        onClick: () => setShowSettings(!showSettings) 
+                    })
+                ]})
             ]}),
             
             showSettings && ((0,jsx_runtime.jsxs)(VStack, { spacing: 2, align: "stretch", mb: 3, p: 2, bg: "gray.50", borderRadius: "md", children: [
@@ -28770,13 +28845,13 @@ const ContentEarningsPanel = () => {
                         (0,jsx_runtime.jsxs)(Text, { fontSize: "xs", minW: "80px", children: ["History Rows:"] }), 
                         (0,jsx_runtime.jsx)(Input, { size: "xs", width: "50px", type: "number", value: settings.rows, onChange: (e) => saveSettings({ ...settings, rows: parseInt(e.target.value) || 5 }) }) 
                     ]}),
-                    // КНОПКА ОЧИСТКИ ИСТОРИИ
                     (0,jsx_runtime.jsx)(Button, { size: "xs", colorScheme: "red", variant: "outline", onClick: clearHistory, children: "Clear" })
                 ]}),
                 (0,jsx_runtime.jsx)(Checkbox, { size: "sm", isChecked: settings.hideHdr, onChange: (e) => saveSettings({ ...settings, hideHdr: e.target.checked }), children: "Hide Panel" })
             ]})),
             
-            (0,jsx_runtime.jsx)(VStack, { spacing: 1, align: "stretch", mb: 3, children: stats.map((item, idx) => {
+            // --- СПИСОК СТАТИСТИКИ (Скрывается при нажатии) ---
+            !settings.hideStats && (0,jsx_runtime.jsx)(VStack, { spacing: 1, align: "stretch", mb: 3, children: stats.map((item, idx) => {
                 return ((0,jsx_runtime.jsx)(HStack, { spacing: 2, fontSize: "xs", fontFamily: "monospace", p: 1, borderRadius: "sm", bg: "gray.50", children: 
                     (0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [
                         (0,jsx_runtime.jsxs)(Text, { minW: "40px", textAlign: "right", fontWeight: "bold", color: "green.600", children: ["$", item.amount.toFixed(2)] }),
@@ -28785,10 +28860,9 @@ const ContentEarningsPanel = () => {
                 }, idx));
             })}),
 
+            // История остается (или тоже хочешь скрывать? Сейчас она видна всегда)
             history.length > 0 && (0,jsx_runtime.jsxs)(Box, { 
-                mt: 2, 
-                pt: 2, 
-                borderTop: "1px dashed #E2E8F0",
+                mt: 2, pt: 2, borderTop: "1px dashed #E2E8F0",
                 children: [
                     (0,jsx_runtime.jsx)(Text, { fontSize: "10px", color: "gray.400", mb: 1, fontWeight: "bold", textTransform: "uppercase", children: "История (" + history.length + ")" }),
                     (0,jsx_runtime.jsx)(VStack, { spacing: 1, align: "stretch", children: history.map((item) => (
@@ -28920,32 +28994,65 @@ function blurMedias(node, openedImages, setOpenedImages) {
 
 
 const TimeIcon = (props) => (
-    (0,jsx_runtime.jsx)("svg", {
-        viewBox: "0 0 24 24",
-        fill: "currentColor",
-        ...props,
-        children: (0,jsx_runtime.jsx)("path", { d: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" })
-    })
+    (0,jsx_runtime.jsx)("svg", { viewBox: "0 0 24 24", fill: "currentColor", ...props, children: (0,jsx_runtime.jsx)("path", { d: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z" }) })
+);
+const ChevronUpIcon = (props) => (
+    (0,jsx_runtime.jsx)("svg", { viewBox: "0 0 24 24", fill: "currentColor", ...props, children: (0,jsx_runtime.jsx)("path", { d: "M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6 1.41 1.41z" }) })
+);
+const ChevronDownIcon = (props) => (
+    (0,jsx_runtime.jsx)("svg", { viewBox: "0 0 24 24", fill: "currentColor", ...props, children: (0,jsx_runtime.jsx)("path", { d: "M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z" }) })
 );
 
 // 2. База часовых поясов
 const TIMEZONE_MAP = {
-    'us': 'America/New_York', 'gb': 'Europe/London', 'uk': 'Europe/London',
-    'ru': 'Europe/Moscow', 'ua': 'Europe/Kyiv', 'de': 'Europe/Berlin',
-    'fr': 'Europe/Paris', 'it': 'Europe/Rome', 'es': 'Europe/Madrid',
-    'pl': 'Europe/Warsaw', 'ro': 'Europe/Bucharest', 'nl': 'Europe/Amsterdam',
-    'tr': 'Europe/Istanbul', 'cn': 'Asia/Shanghai', 'jp': 'Asia/Tokyo',
-    'au': 'Australia/Sydney', 'ca': 'America/Toronto', 'br': 'America/Sao_Paulo',
-    'ch': 'Europe/Zurich', 'se': 'Europe/Stockholm', 'no': 'Europe/Oslo',
-    'fi': 'Europe/Helsinki', 'dk': 'Europe/Copenhagen', 'cz': 'Europe/Prague',
-    'gr': 'Europe/Athens', 'be': 'Europe/Brussels', 'at': 'Europe/Vienna',
-    'pt': 'Europe/Lisbon', 'hu': 'Europe/Budapest', 'ie': 'Europe/Dublin',
-    'nz': 'Pacific/Auckland', 'sg': 'Asia/Singapore', 'th': 'Asia/Bangkok',
-    'kr': 'Asia/Seoul', 'in': 'Asia/Kolkata', 'il': 'Asia/Jerusalem',
-    'ae': 'Asia/Dubai', 'za': 'Africa/Johannesburg'
+    // --- Западная Европа ---
+    'gb': 'Europe/London', 'uk': 'Europe/London', 'ie': 'Europe/Dublin',
+    'pt': 'Europe/Lisbon', 'is': 'Atlantic/Reykjavik',
+    
+    // --- Центральная Европа ---
+    'de': 'Europe/Berlin', 'fr': 'Europe/Paris', 'it': 'Europe/Rome', 
+    'es': 'Europe/Madrid', 'nl': 'Europe/Amsterdam', 'be': 'Europe/Brussels',
+    'at': 'Europe/Vienna', 'ch': 'Europe/Zurich', 'se': 'Europe/Stockholm',
+    'no': 'Europe/Oslo', 'dk': 'Europe/Copenhagen', 'pl': 'Europe/Warsaw',
+    'cz': 'Europe/Prague', 'hu': 'Europe/Budapest', 'sk': 'Europe/Bratislava',
+    'si': 'Europe/Ljubljana', 'hr': 'Europe/Zagreb', 'rs': 'Europe/Belgrade',
+    'ba': 'Europe/Sarajevo', 'mk': 'Europe/Skopje', 'me': 'Europe/Podgorica',
+    'al': 'Europe/Tirane', 'mt': 'Europe/Malta', 'lu': 'Europe/Luxembourg',
+
+    // --- Восточная Европа и СНГ ---
+    'ru': 'Europe/Moscow', 'ua': 'Europe/Kyiv', 'by': 'Europe/Minsk',
+    'md': 'Europe/Chisinau', 'ro': 'Europe/Bucharest', 'bg': 'Europe/Sofia',
+    'ee': 'Europe/Tallinn', 'lv': 'Europe/Riga', 'lt': 'Europe/Vilnius',
+    'gr': 'Europe/Athens', 'cy': 'Asia/Nicosia', 'tr': 'Europe/Istanbul',
+    'kz': 'Asia/Almaty', 'uz': 'Asia/Tashkent', 'kg': 'Asia/Bishkek',
+    'tj': 'Asia/Dushanbe', 'az': 'Asia/Baku', 'am': 'Asia/Yerevan',
+    'ge': 'Asia/Tbilisi',
+
+    // --- Америка (Северная и Южная) ---
+    'us': 'America/New_York', 'ca': 'America/Toronto', 'mx': 'America/Mexico_City',
+    'br': 'America/Sao_Paulo', 'ar': 'America/Argentina/Buenos_Aires',
+    'co': 'America/Bogota', 'cl': 'America/Santiago', 'pe': 'America/Lima',
+    've': 'America/Caracas', 'ec': 'America/Guayaquil', 'uy': 'America/Montevideo',
+    'py': 'America/Asuncion', 'bo': 'America/La_Paz', 'do': 'America/Santo_Domingo',
+    'cr': 'America/Costa_Rica', 'pa': 'America/Panama', 'cu': 'America/Havana',
+
+    // --- Азия и Океания ---
+    'cn': 'Asia/Shanghai', 'jp': 'Asia/Tokyo', 'kr': 'Asia/Seoul',
+    'tw': 'Asia/Taipei', 'hk': 'Asia/Hong_Kong', 'sg': 'Asia/Singapore',
+    'my': 'Asia/Kuala_Lumpur', 'id': 'Asia/Jakarta', 'th': 'Asia/Bangkok',
+    'vn': 'Asia/Ho_Chi_Minh', 'ph': 'Asia/Manila', 'in': 'Asia/Kolkata',
+    'pk': 'Asia/Karachi', 'bd': 'Asia/Dhaka', 'lk': 'Asia/Colombo',
+    'au': 'Australia/Sydney', 'nz': 'Pacific/Auckland',
+
+    // --- Ближний Восток и Африка ---
+    'il': 'Asia/Jerusalem', 'ae': 'Asia/Dubai', 'sa': 'Asia/Riyadh',
+    'qa': 'Asia/Qatar', 'kw': 'Asia/Kuwait', 'om': 'Asia/Muscat',
+    'eg': 'Africa/Cairo', 'za': 'Africa/Johannesburg', 'ng': 'Africa/Lagos',
+    'ke': 'Africa/Nairobi', 'ma': 'Africa/Casablanca', 'tn': 'Africa/Tunis',
+    'dz': 'Africa/Algiers'
 };
 
-// 3. Сам компонент времени
+// 3. Компонент времени (оставляем без изменений)
 const CountryTime = () => {
     const [profiles, setProfiles] = (0,react.useState)([]);
     const [currentTime, setCurrentTime] = (0,react.useState)(new Date());
@@ -28957,20 +29064,50 @@ const CountryTime = () => {
 
     (0,react.useEffect)(() => {
         const findProfiles = () => {
+            const uniqueElements = new Set(); // Чтобы не дублировать
             const found = [];
-            ['[data-testid="man-place"]', '[data-testid="woman-place"]'].forEach(sel => {
-                const el = document.querySelector(sel);
-                if (el) {
+            
+            // Список всех возможных селекторов
+            const selectors = [
+                '[data-testid="woman-place"]', 
+                '[data-testid="man-place"]',
+                '.styles_clmn_3_chat_head_profile_place__RgMFw' 
+            ];
+
+            selectors.forEach(sel => {
+                document.querySelectorAll(sel).forEach(el => {
+                    // Если этот элемент мы уже обработали - пропускаем
+                    if (uniqueElements.has(el)) return;
+                    uniqueElements.add(el);
+
+                    // 1. Делаем родителя relative
+                    if (getComputedStyle(el).position === 'static') {
+                        el.style.position = 'relative';
+                    }
+                    el.style.width = 'fit-content';
+                    
                     const img = el.querySelector('img');
                     if (img && img.src) {
                         const parts = img.src.split('/');
                         const code = parts[parts.length - 1].split('.')[0].toLowerCase();
-                        found.push({ element: el, country: code, id: sel });
+                        
+                        // --- ИСПРАВЛЕННОЕ ОПРЕДЕЛЕНИЕ ПОЛА ---
+                        // Проверяем сам элемент: есть ли у него атрибут woman-place?
+                        // Или находился ли он через селектор с woman?
+                        const isWoman = el.matches('[data-testid="woman-place"]') || sel.includes('woman');
+                        
+                        found.push({ 
+                            element: el, 
+                            country: code, 
+                            id: sel + (el.textContent || Math.random()), 
+                            isWoman: isWoman 
+                        });
                     }
-                }
+                });
             });
             setProfiles(found);
         };
+
         const observer = new MutationObserver(findProfiles);
         observer.observe(document.body, { childList: true, subtree: true });
         findProfiles();
@@ -28991,29 +29128,38 @@ const CountryTime = () => {
         children: profiles.map((p, idx) => {
             const timeStr = getTime(p.country);
             if (!timeStr) return null;
+
+            // Настройки позиции:
+            const positionStyle = p.isWoman 
+                ? { right: "100%", mr: "10px" } // Девушка -> СЛЕВА
+                : { left: "100%", ml: "10px" }; // Мужчина -> СПРАВА
+
             return (0,react_dom.createPortal)(
                 (0,jsx_runtime.jsxs)(Box, {
-                    mt: "0px",              // Отступ сверху
-                    ml: "10px",             // <--- ДОБАВИЛ ОТСТУП СЛЕВА (10px)
-                    
-                    bg: "#EDF2F7",          // Фон
-                    px: "8px",              // Отступы внутри по бокам
-                    py: "4px",              // Отступы внутри сверху/снизу
-                    borderRadius: "12px",   // Овальные края
-                    boxShadow: "0 1px 2px rgba(0,0,0,0.08)", 
-                    width: "fit-content",   
-                    border: "1px solid #E2E8F0", 
+                    position: "absolute",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    zIndex: 10,
+                    whiteSpace: "nowrap",
+                    ...positionStyle,
 
+                    // ТВОЙ ДИЗАЙН
+                    bg: "#EDF2F7",          
+                    px: "8px",              
+                    py: "4px",              
+                    borderRadius: "12px",   
+                    boxShadow: "0 1px 2px rgba(0,0,0,0.08)", 
+                    border: "1px solid #E2E8F0", 
                     fontSize: "15px",
                     fontWeight: "700",
-                    color: "#3182CE",       // Синий текст
+                    color: "#3182CE",       
                     lineHeight: "1",
                     display: "flex",
                     alignItems: "center",
                     gap: "5px",
                     
                     children: [
-                        (0,jsx_runtime.jsx)(TimeIcon, { width: "15px", height: "15px", color: "#3182CE" }), 
+                        (0,jsx_runtime.jsx)(TimeIcon, { width: "11px", height: "11px", color: "#3182CE" }), 
                         (0,jsx_runtime.jsxs)(Text, { children: [timeStr] })
                     ]
                 }),
