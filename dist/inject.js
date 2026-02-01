@@ -25009,7 +25009,7 @@ class BalanceService {
             throw new Error('No token found');
         }
         try {
-            const response = await fetch(`https://alpha.date/api/v3/operstat/profileAction?date_from=${today}&date_to=${today}`, {
+            const response = await fetch(`https://alpha.date/api/statistic/profileActionGrouped?date_from=${today}&date_to=${today}`, {
                 method: 'GET',
                 headers: {
                     Authorization: `Bearer ${token}`,
@@ -25667,7 +25667,7 @@ class EarningsService {
             
             // --- ИСПРАВЛЕНИЕ НАЧАЛО ---
             // Убрали `${token}@` из ссылки и добавили headers
-            const response = await fetch(`https://alpha.date/api/v3/operstat/profileActionGrouped?date_from=${date}&date_to=${date}`, {
+            const response = await fetch(`https://alpha.date/api/statistic/profileActionGrouped?date_from=${date}&date_to=${date}`, {
                 method: 'GET',
                 headers: {
                     'Authorization': `Bearer ${token}`, // Передаем токен безопасно
@@ -25709,44 +25709,72 @@ const ProfileBalance = ({ profileId }) => {
     const [dob, setDob] = (0,react.useState)(null);
     const [container, setContainer] = (0,react.useState)(null);
 
-    // 1. КОНТЕЙНЕР (Позиционирование)
+    // 1. НОВАЯ ЛОГИКА: ВСТАВЛЯЕМ В ГЛАВНУЮ ШАПКУ
     (0,react.useEffect)(() => {
-        const findContainer = () => {
-            const profileHeader = document.querySelector('[class*="styles_clmn_3_chat_head_profile__"].styles_left__TqEsX');
-            if (profileHeader) {
-                if (getComputedStyle(profileHeader).position === 'static') {
-                    profileHeader.style.position = 'relative';
-                }
-
-                let balanceContainer = profileHeader.querySelector('.balance-info-styled');
-                if (!balanceContainer) {
-                    balanceContainer = document.createElement('div');
-                    balanceContainer.className = 'balance-info-styled';
-                    
-                    // --- ПОЗИЦИЯ ---
-                    // Оставляем absolute/450px, чтобы не ломать верстку сайта,
-                    // но сам визуал будет как в оригинале.
-                    balanceContainer.style.position = 'absolute';
-                    balanceContainer.style.left = '450px'; 
-                    balanceContainer.style.top = '50%';
-                    balanceContainer.style.transform = 'translateY(-50%)';
-                    balanceContainer.style.zIndex = '100';
-                    balanceContainer.style.pointerEvents = 'none';
-                    
-                    profileHeader.appendChild(balanceContainer);
-                }
-                setContainer(balanceContainer);
-            } else {
+        const fixLayout = () => {
+            // Ищем ГЛАВНУЮ шапку (родителя всех элементов)
+            const chatHeader = document.querySelector('[data-testid="chat-header"]');
+            
+            if (!chatHeader) {
                 setContainer(null);
+                return;
             }
+
+            // Ищем блок с кнопками по середине (чтобы встать ПЕРЕД ним)
+            const middleBlock = chatHeader.querySelector('[class*="_middle__"]') || 
+                                chatHeader.querySelector('[data-testid="options-btn"]');
+
+            // Создаем или находим наш блок
+            let balanceContainer = chatHeader.querySelector('.balance-info-styled');
+            if (!balanceContainer) {
+                balanceContainer = document.createElement('div');
+                balanceContainer.className = 'balance-info-styled';
+                
+                // ВСТАВКА:
+                if (middleBlock) {
+                    // Если нашли середину -> встаем ПЕРЕД ней.
+                    // Получится: [Профиль Мужчины] [НАШ БЛОК] [Кнопки] [Профиль Женщины]
+                    chatHeader.insertBefore(balanceContainer, middleBlock);
+                } else {
+                    // Если вдруг середины нет, ставим вторым (сразу после профиля мужчины)
+                    chatHeader.insertBefore(balanceContainer, chatHeader.children[1]); 
+                }
+            }
+
+            // СТИЛИ: Теперь нам не нужны margin: auto, так как мы стоим в отдельной ячейке
+            balanceContainer.style.cssText = ''; 
+            Object.assign(balanceContainer.style, {
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                alignItems: 'center',
+                
+                // Отступы для красоты
+                marginLeft: '10px',
+                marginRight: '10px',
+                
+                zIndex: '1',
+                pointerEvents: 'none', // Клики проходят сквозь
+                whiteSpace: 'nowrap',
+                flexShrink: '0',       // Не сжиматься
+                
+                // Цвет и шрифт
+                fontFamily: 'Consolas, monospace',
+                lineHeight: '1.2',
+                color: '#ffffff'
+            });
+
+            setContainer(balanceContainer);
         };
-        findContainer();
-        const observer = new MutationObserver(findContainer);
+
+        fixLayout();
+        const observer = new MutationObserver(fixLayout);
         observer.observe(document.body, { childList: true, subtree: true });
+
         return () => observer.disconnect();
     }, []);
 
-    // 2. ДАННЫЕ (Твоя логика)
+    // 2. ДАННЫЕ (Без изменений)
     (0,react.useEffect)(() => {
         if (!profileId) {
             setBalance(null); setDob(null); return;
@@ -25764,54 +25792,34 @@ const ProfileBalance = ({ profileId }) => {
 
     if (!container) return null;
 
-    // 3. ДИЗАЙН (Точь-в-точь как в присланном коде)
-    // .balance-info -> max-width:100px; font-size:11px; font-weight:bold; color:#ffff
-    // .balance-info-data -> color:#dbffffff; font-size:14px; margin:0
+    // 3. ДИЗАЙН
+    const dataStyle = {
+        color: "#dbffffff",
+        fontSize: "14px",
+        fontWeight: "bold",
+        margin: "0"
+    };
+
     return (0,react_dom.createPortal)(
         (0,jsx_runtime.jsxs)("div", {
-            style: {
-                // Стили класса .balance-info
-                maxWidth: "100px",
-                fontSize: "11px",
-                fontWeight: "bold",
-                color: "#ffffff",
-                fontFamily: "system-ui, -apple-system, sans-serif",
-                lineHeight: "1.2",
-                // Добавил тень, так как белый текст на светлом фоне может потеряться
-                textShadow: "0 1px 2px rgba(0,0,0,0.6)", 
-                whiteSpace: "nowrap"
-            },
+            style: { textAlign: "center" }, // Центруем текст внутри
             children: [
-                // Блок "Спенд"
                 (0,jsx_runtime.jsxs)("div", {
+                    style: { display: 'flex', alignItems: 'baseline', justifyContent: 'center' },
                     children: [
-                        "Спенд:",
-                        (0,jsx_runtime.jsx)("p", {
-                            style: {
-                                // Стили класса .balance-info-data
-                                color: "#dbffffff", // Чуть прозрачный белый, как в оригинале
-                                fontSize: "14px",
-                                fontWeight: "bold",
-                                margin: "0"
-                            },
-                            children: balance !== null ? `${balance}$` : "..."
+                        "Спенд: ",
+                        (0,jsx_runtime.jsx)("span", {
+                            style: dataStyle,
+                            children: balance !== null ? (balance === "Данные недоступны" ? balance : `${balance}$`) : "..."
                         })
                     ]
                 }),
-
-                // Блок "Регистрация"
                 dob && (0,jsx_runtime.jsxs)("div", {
-                    style: { marginTop: "4px" },
+                    style: { display: 'flex', alignItems: 'baseline', marginTop: '2px', justifyContent: 'center' },
                     children: [
-                        "Регистрация:",
-                        (0,jsx_runtime.jsx)("p", {
-                            style: {
-                                // Стили класса .balance-info-data
-                                color: "#dbffffff",
-                                fontSize: "14px",
-                                fontWeight: "bold",
-                                margin: "0"
-                            },
+                        "Рег: ",
+                        (0,jsx_runtime.jsx)("span", {
+                            style: dataStyle,
                             children: dob
                         })
                     ]
@@ -28682,7 +28690,7 @@ const ContentEarningsPanel = () => {
         const dateFrom = getFormattedDate(past);
 
         // --- ИСПРАВЛЕНИЕ: Используем полную ссылку, как в первом примере ---
-        const url = `https://alpha.date/api/v3/operstat/profileActionGrouped?date_from=${dateFrom}&date_to=${dateTo}`;
+        const url = `https://alpha.date/api/statistic/profileActionGrouped?date_from=${dateFrom}&date_to=${dateTo}`;
         
         try {
             // --- ИСПРАВЛЕНИЕ: Убираем credentials, оставляем только заголовки ---
