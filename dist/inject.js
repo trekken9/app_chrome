@@ -29173,12 +29173,14 @@ const CountryTime = () => {
 
 
 const ContentScriptApp = () => {
+    // 1. СТЕЙТЫ
     const [settings, setSettings] = (0,react.useState)(null);
+    // ОСТАВЛЯЕМ: Стейт для блюра
     const [openedImages, setOpenedImages] = (0,react.useState)([]);
-    const [isOpenMediaModal, setIsOpenMediaModal] = (0,react.useState)(false);
-    const [activeMediaTab, setActiveMediaTab] = (0,react.useState)('photo');
+    // УДАЛЕНЫ: isOpenMediaModal, activeMediaTab (это был старый скан)
     const [currentProfileId, setCurrentProfileId] = (0,react.useState)(null);
-    // Function to get current profile ID from the page
+
+    // 2. ID ПРОФИЛЯ
     const getCurrentProfileId = () => {
         const idElement = document.querySelector('[data-testid="man-external_id"]');
         if (idElement?.textContent) {
@@ -29187,7 +29189,8 @@ const ContentScriptApp = () => {
         }
         return null;
     };
-    // Load settings from chrome.storage
+
+    // 3. НАСТРОЙКИ (Оставляем)
     (0,react.useEffect)(() => {
         const loadSettings = async () => {
             try {
@@ -29195,110 +29198,74 @@ const ContentScriptApp = () => {
                 if (result.telescopeSettings) {
                     setSettings(result.telescopeSettings);
                 }
-            }
-            catch (error) {
-                console.error('Failed to load settings:', error);
-            }
+            } catch (error) { console.error(error); }
         };
         loadSettings();
-        // Listen for settings changes
         const handleStorageChange = (changes, area) => {
             if (area === 'local' && changes.telescopeSettings) {
                 setSettings(changes.telescopeSettings.newValue);
             }
         };
         chrome.storage.onChanged.addListener(handleStorageChange);
-        return () => {
-            chrome.storage.onChanged.removeListener(handleStorageChange);
-        };
+        return () => chrome.storage.onChanged.removeListener(handleStorageChange);
     }, []);
-    // Initial profile ID check and periodic updates
+
+    // 4. ПРОВЕРКА ID (Оставляем)
     (0,react.useEffect)(() => {
-        // Check immediately
         const checkProfileId = () => {
             const newId = getCurrentProfileId();
             if (newId && newId !== currentProfileId) {
-                console.log('Profile ID detected:', newId);
                 setCurrentProfileId(newId);
             }
         };
         checkProfileId();
-        // Check every 2 seconds for profile changes
         const interval = setInterval(checkProfileId, 2000);
         return () => clearInterval(interval);
     }, [currentProfileId]);
-    // Set up DOM observer for blur and media modal detection
+
+    // 5. OBSERVER (БЛЮР + ID)
     (0,react.useEffect)(() => {
-        if (!settings)
-            return;
+        if (!settings) return;
         const observer = new MutationObserver((mutations) => {
             for (const mutation of mutations) {
                 mutation.addedNodes.forEach((n) => {
-                    if (n.nodeType !== Node.ELEMENT_NODE)
-                        return;
+                    if (n.nodeType !== Node.ELEMENT_NODE) return;
                     const node = n;
-                    // Blur chat media if enabled
+                    
+                    // --- БЛЮР (ОСТАВЛЯЕМ!) ---
                     if (settings.blurChatMedia &&
                         (node.classList?.contains('styles_clmn_3_chat_scroll__8HT4T') ||
                             node.dataset?.testid?.includes('sent-message') ||
                             node.dataset?.testid?.includes('received-message'))) {
                         blurMedias(node, openedImages, setOpenedImages);
                     }
-                    // Detect upload modal opening for "show previously sent medias" feature
-                    if (settings.showPrevSentMedias &&
-                        node.classList?.contains('ReactModal__Overlay') &&
-                        node.querySelector('[data-testid="file-modal"]') &&
-                        window.location.hostname === 'alpha.date') {
-                        setIsOpenMediaModal(true);
-                        // Detect active tab
-                        const photoTab = node.querySelector('[data-testid="tab-photo"]');
-                        const videoTab = node.querySelector('[data-testid="tab-video"]');
-                        const audioTab = node.querySelector('[data-testid="tab-audio"]');
-                        if (photoTab?.classList.contains('active'))
-                            setActiveMediaTab('photo');
-                        else if (videoTab?.classList.contains('active'))
-                            setActiveMediaTab('video');
-                        else if (audioTab?.classList.contains('active'))
-                            setActiveMediaTab('audio');
-                    }
-                    // Track profile ID changes for balance display
+
+                    // --- СЛЕЖКА ЗА ID ---
                     if (node.dataset?.testid === 'man-external_id') {
                         const profileId = node.textContent?.replace('ID', '').trim() || null;
                         if (profileId && profileId !== currentProfileId) {
-                            console.log('Profile ID changed (mutation):', profileId);
                             setCurrentProfileId(profileId);
                         }
                     }
+                    
+                    // УДАЛЕНО: Слежка за модальным окном (Gallery Modal)
                 });
-                // Detect modal closing
-                mutation.removedNodes.forEach((n) => {
-                    if (n.nodeType !== Node.ELEMENT_NODE)
-                        return;
-                    const node = n;
-                    if (node.classList?.contains('ReactModal__Overlay') &&
-                        node.querySelector('[data-testid="file-modal"]')) {
-                        setIsOpenMediaModal(false);
-                    }
-                });
-                // Check for profile ID in characterData changes
+
                 if (mutation.type === 'characterData' || mutation.type === 'childList') {
                     const newId = getCurrentProfileId();
                     if (newId && newId !== currentProfileId) {
-                        console.log('Profile ID changed (character data):', newId);
                         setCurrentProfileId(newId);
                     }
                 }
             }
         });
         observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-        return () => {
-            observer.disconnect();
-        };
-    }, [settings, openedImages, isOpenMediaModal, currentProfileId]);
-    // Apply blur to existing media on mount
+        return () => observer.disconnect();
+    }, [settings, openedImages, currentProfileId]);
+
+    // 6. БЛЮР ПРИ СТАРТЕ (ОСТАВЛЯЕМ!)
     (0,react.useEffect)(() => {
-        if (!settings?.blurChatMedia)
-            return;
+        if (!settings?.blurChatMedia) return;
         document.querySelectorAll('[data-testid="message-image"], [data-testid="message-video"]').forEach((mediaContainer) => {
             const parent = mediaContainer.parentNode;
             if (parent) {
@@ -29306,7 +29273,17 @@ const ContentScriptApp = () => {
             }
         });
     }, [openedImages, settings?.blurChatMedia]);
-    return ((0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { children: [window.location.hostname === 'alpha.date' && (0,jsx_runtime.jsx)(balance_BalanceWidget, {}), window.location.hostname === 'alpha.date' && (0,jsx_runtime.jsx)(earnings_ContentEarningsPanel, {}), window.location.hostname === 'alpha.date' && (0,jsx_runtime.jsx)(ProfileBalance, { profileId: currentProfileId }), (0,jsx_runtime.jsx)(CountryTime, {}), isOpenMediaModal && settings?.showPrevSentMedias && ((0,jsx_runtime.jsx)(SentMedias, { activeTab: activeMediaTab }))] }));
+
+    return ((0,jsx_runtime.jsxs)(jsx_runtime.Fragment, { 
+        children: [
+            window.location.hostname === 'alpha.date' && (0,jsx_runtime.jsx)(balance_BalanceWidget, {}),
+            window.location.hostname === 'alpha.date' && (0,jsx_runtime.jsx)(earnings_ContentEarningsPanel, {}),
+            window.location.hostname === 'alpha.date' && (0,jsx_runtime.jsx)(ProfileBalance, { profileId: currentProfileId }),
+            (0,jsx_runtime.jsx)(CountryTime, {})
+            
+            // УДАЛЕНО: (0,jsx_runtime.jsx)(SentMedias, ...)
+        ] 
+    }));
 };
 
 ;// ./src/content-script/index.tsx
