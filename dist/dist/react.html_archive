@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>New LeWel</title>
+    <style>
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      .chakra-container {
+        height: 100%;
+      }
+
+      body {
+        background: #cbd5e0 !important;
+        height: 100vh;
+      }
+
+      #root {
+        height: 100%;
+      }
+    </style>
+  <script defer src="react.js"></script></head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

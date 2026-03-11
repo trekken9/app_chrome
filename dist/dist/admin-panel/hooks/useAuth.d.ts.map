@@ -1,0 +1,1 @@
+{"version":3,"file":"useAuth.d.ts","sourceRoot":"","sources":["../../../src/admin-panel/hooks/useAuth.ts"],"names":[],"mappings":"AAMA,OAAO,EAAE,gBAAgB,EAAE,yBAAyB,EAAQ,MAAM,qBAAqB,CAAC;AAQxF,eAAO,MAAM,OAAO;yBAMgB,gBAAgB,KAAG,OAAO,CAAC,IAAI,CAAC;kBA8EzC,OAAO,CAAC,IAAI,CAAC;sBArCT,OAAO,CAAC,IAAI,CAAC;2BAhBR,OAAO,CAAC,IAAI,CAAC;kCA6CJ,yBAAyB;;;CA4BrE,CAAC"}
